@@ -1,8 +1,8 @@
 "use client";
 /**
  * Apuntes vivos (/apuntes/vivos?n=<id>): un apunte por tema que crece con el temario.
- *  - Índice: cada tema con su progreso (secciones desbloqueadas / total) y su línea de evolución.
- *  - Apunte: secciones en orden de temario; las bloqueadas se ven difuminadas como adelanto («se desbloquea en U18»).
+ *  - Índice: cada tema con su progreso (secciones ya vistas en el curso / total) y su línea de evolución.
+ *  - Apunte: secciones en orden de temario; las que aún no has visto en el curso se leen igual, con un aviso («se enseña en U18»).
  *  - «Mías»: secciones, ejemplos y notas del profesor del usuario, guardadas aparte (nunca se sobrescriben).
  *  - Imprimible (estilo de la app, clases xb-print / xb-no-print).
  */
@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useSearchParams } from "next/navigation";
 import Link from "@/lib/languages/link";
-import { ArrowLeft, Lock, PenLine, Plus, Printer, Sprout, Trash2 } from "lucide-react";
+import { ArrowLeft, EyeOff, Info, PenLine, Plus, Printer, Sprout, Trash2 } from "lucide-react";
 import { db, type LessonProgress } from "@/lib/db";
 import { getActiveLang } from "@/lib/languages/registry";
 import {
@@ -103,7 +103,7 @@ export function LivingNotesPage() {
                     className="h-1.5"
                   />
                   <span className="text-ink-faint mt-1 block text-[11px]">
-                    {st.unlocked} / {st.total} secciones
+                    {st.unlocked} / {st.total} secciones vistas
                     {st.next ? ` · siguiente en ${unlockLabel(st.next.unlockedBy)}` : " · completo"}
                   </span>
                 </span>
@@ -211,7 +211,7 @@ function LivingNoteView({
             onClick={() => setPreview((v) => !v)}
             aria-pressed={preview}
           >
-            <Lock /> {preview ? "Ocultar bloqueadas" : "Ver bloqueadas"}
+            <EyeOff /> {preview ? "Ocultar lo que aún no he visto" : "Ver todo"}
           </Button>
           <Button variant="outline" size="sm" onClick={() => window.print()}>
             <Printer /> Imprimir / PDF
@@ -225,7 +225,8 @@ function LivingNoteView({
       />
       <div className="border-line bg-paper-raised text-ink-soft mb-5 rounded-[10px] border px-3 py-2 text-xs">
         <Sprout className="text-celadon-ink mr-1 inline size-3.5" />
-        Este apunte creció en {timeline.join(", ")}. Tienes {st.unlocked} de {st.total} secciones.
+        Este apunte creció en {timeline.join(", ")}. Has visto en el curso {st.unlocked} de{" "}
+        {st.total} secciones; el resto se puede leer igual.
         {!note.reviewed ? (
           <Badge variant="muted" className="ml-2">
             pendiente de revisar con tu profesor
@@ -271,31 +272,33 @@ function SectionCard({
   const lesson = lessonById(section.unlockedBy);
   const label = unlockLabel(section.unlockedBy);
   return (
-    <section
-      id={section.id}
-      className={cn("card-paper relative scroll-mt-20 p-4", !unlocked && "xb-no-print")}
-    >
+    <section id={section.id} className="card-paper relative scroll-mt-20 p-4">
       <header className="mb-2 flex flex-wrap items-baseline gap-2">
         <Badge variant={unlocked ? "jade" : "muted"}>{label}</Badge>
         <h2 className="font-serif-es text-ink text-lg font-semibold">
           <Mixed>{section.title}</Mixed>
         </h2>
-        {unlocked ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="xb-no-print ml-auto"
-            onClick={onAdd}
-            aria-label="Añadir algo mío después de esta sección"
-          >
-            <PenLine /> Añadir
-          </Button>
-        ) : null}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="xb-no-print ml-auto"
+          onClick={onAdd}
+          aria-label="Añadir algo mío después de esta sección"
+        >
+          <PenLine /> Añadir
+        </Button>
       </header>
-      <div
-        className={cn(!unlocked && "pointer-events-none blur-[3px] saturate-50 select-none")}
-        aria-hidden={!unlocked}
-      >
+      {!unlocked ? (
+        <p
+          role="note"
+          className="xb-no-print border-gold/50 bg-gold/10 text-gold-ink mb-3 flex flex-wrap items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-xs"
+        >
+          <Info className="size-3.5 shrink-0" /> Aún no lo has visto en el curso: se enseña en{" "}
+          {label}
+          {lesson ? <span>· «{lesson.lesson.title}»</span> : null}
+        </p>
+      ) : null}
+      <div>
         <Markdown>{section.markdown}</Markdown>
         {section.skeleton ? (
           <SentenceSkeleton
@@ -322,14 +325,6 @@ function SectionCard({
           </ul>
         ) : null}
       </div>
-      {!unlocked ? (
-        <div className="absolute inset-x-4 top-1/2 flex -translate-y-1/2 justify-center">
-          <span className="border-line bg-paper-raised text-ink-soft flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm shadow-[var(--shadow-paper)]">
-            <Lock className="size-3.5" /> se desbloquea en {label}
-            {lesson ? <span className="text-ink-faint">· «{lesson.lesson.title}»</span> : null}
-          </span>
-        </div>
-      ) : null}
     </section>
   );
 }
