@@ -7,7 +7,7 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowLeft, Download, NotebookPen, Search } from "lucide-react";
+import { ArrowLeft, Download, NotebookPen, Search, Sparkles } from "lucide-react";
 import Link from "@/lib/languages/link";
 import { db, type ExerciseItem, type Note } from "@/lib/db";
 import { usePack } from "@/lib/languages/provider";
@@ -83,6 +83,13 @@ export function ClassesPage() {
         subtitle="Cada clase grabada se convierte en un apunte con su vocabulario, sus estructuras, los ejercicios que corrigió el profesor y su voz en recortes cortos."
         action={
           <>
+            {imported.length ? (
+              <Button asChild>
+                <Link href="/apuntes/clases/ponte-al-dia">
+                  <Sparkles /> Ponte al día
+                </Link>
+              </Button>
+            ) : null}
             <Button variant="ghost" asChild>
               <Link href="/apuntes/clases?vista=cuaderno">
                 <NotebookPen /> Cuaderno a mano
