@@ -18,6 +18,9 @@ export interface ParsedLine {
   hint?: string;
   line: number;
   error?: string;
+  /** Línea «P: ¿Con quién?»: pregunta que hay que formular en chino sobre la frase de arriba (`context`). */
+  kind?: "question";
+  context?: string;
 }
 
 /**
@@ -26,13 +29,17 @@ export interface ParsedLine {
  *   Hoy como en casa. | 我今天在家吃饭。 · 今天我在家吃饭。
  *   Hoy como en casa. | 我今天在家吃饭。 | pista: tiempo antes del verbo
  *   3. Hoy como en casa.   (se quita la numeración)
+ *   P: ¿Con quién?         (debajo de una frase: hay que hacer esa pregunta, en chino, sobre la frase)
+ *   P: ¿Con quién? | 你跟谁去？
  */
 export function parseWorkbookText(text: string): ParsedLine[] {
   const out: ParsedLine[] = [];
+  let base: string | undefined; // última frase «normal»: de ella cuelgan las preguntas P:
   text.split(/\r?\n/).forEach((raw, i) => {
     let line = raw.trim();
     if (!line || line.startsWith("#")) return;
-    line = line.replace(/^\s*(\d+|[a-z])[.)]\s*/i, "");
+    const question = /^P\s*[:.]\s*\S/i.test(line);
+    line = question ? line.replace(/^P\s*[:.]\s*/i, "") : line.replace(/^\s*(\d+|[a-z])[.)]\s*/i, "");
     const parts = line.split(/\s*\|\s*/);
     const es = parts[0]?.trim() ?? "";
     if (!es) return;
@@ -42,6 +49,13 @@ export function parseWorkbookText(text: string): ParsedLine[] {
       .filter((a) => /[㐀-鿿]/.test(a));
     const hint = parts[2]?.replace(/^pista:\s*/i, "").trim() || undefined;
     const row: ParsedLine = { es, answers, hint, line: i + 1 };
+    if (question) {
+      row.kind = "question";
+      row.context = base;
+      if (!base) row.error = "esta pregunta (P:) no tiene encima la frase sobre la que se pregunta";
+      out.push(row);
+      return;
+    }
     if (/[㐀-鿿]/.test(es) && !answers.length) {
       // la línea está en chino: probablemente es la solución de la frase anterior
       const prev = out[out.length - 1];
@@ -51,9 +65,54 @@ export function parseWorkbookText(text: string): ParsedLine[] {
       }
       row.error = "esta línea está en chino: pon el español a la izquierda y la solución tras |";
     }
+    if (!row.error) base = es;
     out.push(row);
   });
   return out;
+}
+
+/** Enunciado completo de un ítem, para el corrector, el tutor y el 错题本. */
+export function itemPrompt(item: Pick<ExerciseItem, "es" | "kind" | "context">): string {
+  return item.kind === "question" ? `Haz la pregunta «${item.es}» sobre: ${item.context ?? ""}`.trim() : item.es; // el formato antiguo ya lo lleva escrito en `es`
+}
+
+/** «Haz la pregunta «¿Con quién?» sobre: …»: así se guardaron las preguntas antes de existir `kind: "question"`. */
+const LEGACY_QUESTION = /^Haz la pregunta «(.+?)» sobre: (.+)$/;
+
+/** Si el ítem es una pregunta que hay que formular: la pregunta («¿Con quién?») y la frase sobre la que se hace. */
+export function questionOf(item: Pick<ExerciseItem, "es" | "kind" | "context">): { q: string; context: string } | null {
+  if (item.kind === "question") return { q: item.es, context: item.context ?? "" };
+  const m = item.es.match(LEGACY_QUESTION);
+  return m ? { q: m[1], context: m[2] } : null;
+}
+
+export interface ItemGroup<T> {
+  /** La frase que se traduce. Falta si las preguntas se quedaron sin su frase (se borró). */
+  base?: T;
+  /** Preguntas que hay que formular sobre esa frase, en el orden de la hoja. */
+  questions: T[];
+}
+
+/**
+ * Agrupa la lista de un conjunto como en la hoja de ejercicios: cada frase con las preguntas que tiene justo debajo
+ * (las que se hacen sobre ella). Una frase sin preguntas es un grupo de uno.
+ */
+export function groupItems<T extends Pick<ExerciseItem, "es" | "kind" | "context">>(items: readonly T[]): ItemGroup<T>[] {
+  const groups: ItemGroup<T>[] = [];
+  let context: string | undefined;
+  for (const it of items) {
+    const q = questionOf(it);
+    const last = groups[groups.length - 1];
+    if (!q) {
+      groups.push({ base: it, questions: [] });
+      context = it.es;
+    } else if (last && context === q.context) last.questions.push(it);
+    else {
+      groups.push({ questions: [it] });
+      context = q.context;
+    }
+  }
+  return groups;
 }
 
 export function srsFields() {
@@ -68,13 +127,13 @@ export async function createSet(input: { title: string; date?: string; topic?: s
   return set;
 }
 
-export async function addItems(setId: string, rows: { es: string; answers: string[]; hint?: string; tags?: string[]; grammarIds?: string[]; unitId?: string; origin?: ExerciseItem["origin"] }[]): Promise<ExerciseItem[]> {
+export async function addItems(setId: string, rows: { es: string; answers: string[]; hint?: string; kind?: ExerciseItem["kind"]; context?: string; tags?: string[]; grammarIds?: string[]; unitId?: string; origin?: ExerciseItem["origin"] }[]): Promise<ExerciseItem[]> {
   const lang = getActiveLang();
   const existing = await db.exerciseItems.where("setId").equals(setId).count();
   const now = Date.now();
   const items: ExerciseItem[] = rows
     .filter((r) => r.es.trim())
-    .map((r, i) => ({ id: uuid(), lang, setId, order: existing + i, es: r.es.trim(), answers: r.answers.map((a) => liveTonesText(a.trim())).filter(Boolean), hint: r.hint, tags: r.tags ?? [], grammarIds: r.grammarIds ?? [], unitId: r.unitId, origin: r.origin ?? "manual", ...srsFields(), attempts: 0, correct: 0, createdAt: now, updatedAt: now }));
+    .map((r, i) => ({ id: uuid(), lang, setId, order: existing + i, es: r.es.trim(), answers: r.answers.map((a) => liveTonesText(a.trim())).filter(Boolean), hint: r.hint, ...(r.kind ? { kind: r.kind, context: r.context } : {}), tags: r.tags ?? [], grammarIds: r.grammarIds ?? [], unitId: r.unitId, origin: r.origin ?? "manual", ...srsFields(), attempts: 0, correct: 0, createdAt: now, updatedAt: now }));
   await db.transaction("rw", db.exerciseItems, db.exerciseSets, async () => {
     await db.exerciseItems.bulkPut(items);
     await db.exerciseSets.update(setId, { updatedAt: now });
@@ -124,14 +183,14 @@ export async function recordAttempt(item: ExerciseItem, mode: AnswerMode, answer
       await recordError({
         mine: report.answer || answer,
         correct: report.corrected,
-        es: item.es,
+        es: itemPrompt(item),
         explanation: main.explanation,
         errorType: main.type,
         ruleId: main.ruleId,
         noteId: main.noteId,
         tip: report.tip,
         origin: `cuaderno · ${opts.setTitle ?? "ejercicios"}`,
-        source: { kind: "exercise", ref: item.id, context: item.es, href: `/apuntes/cuaderno?set=${item.setId}&item=${item.id}` },
+        source: { kind: "exercise", ref: item.id, context: itemPrompt(item), href: `/apuntes/cuaderno?set=${item.setId}&item=${item.id}` },
         tags: item.tags,
       });
     }

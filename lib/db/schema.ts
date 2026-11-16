@@ -335,6 +335,12 @@ export interface ExerciseItem {
   lastScore?: number;
   /** Respuesta del alumno escrita en la lista del conjunto (se guarda mientras escribe; se corrige cuando quiera). */
   myAnswer?: string;
+  /**
+   * "question": no se traduce `es`. `es` es lo que hay que preguntar («¿Con quién?») y `context` la frase en español
+   * sobre la que se pregunta: la respuesta es esa pregunta formulada en chino. Sin valor: traducir `es`.
+   */
+  kind?: "question";
+  context?: string;
   lastAt?: number;
   createdAt: number;
   updatedAt: number;

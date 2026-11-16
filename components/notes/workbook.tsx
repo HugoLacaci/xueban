@@ -14,7 +14,7 @@ import { useLangRouter } from "@/lib/languages/link";
 import { db, type AnswerMode, type ExerciseItem, type ExerciseSet, type ItemAttempt } from "@/lib/db";
 import { usePack } from "@/lib/languages/provider";
 import { useSettings } from "@/lib/settings";
-import { addItems, createSet, deleteItem, deleteSet, parseWorkbookText, recordAttempt, updateItem, workbookQueue } from "@/lib/notes/workbook";
+import { addItems, createSet, deleteItem, deleteSet, groupItems, itemPrompt, parseWorkbookText, questionOf, recordAttempt, updateItem, workbookQueue, type ParsedLine } from "@/lib/notes/workbook";
 import { getLexicon, useDictionary } from "@/lib/dictionary/service";
 import { liveTonesText, onChangeWithTones } from "@/lib/correction/live-tones";
 import type { CorrectionReport } from "@/lib/correction/types";
@@ -186,27 +186,11 @@ function NewSetDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpen
   const [topic, setTopic] = useState("");
   const [unitId, setUnitId] = useState("");
   const [text, setText] = useState("");
-  const [ocrBusy, setOcrBusy] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
   const rows = useMemo(() => parseWorkbookText(text), [text]);
-  const onPhoto = async (f: File | undefined) => {
-    if (!f) return;
-    setOcrBusy(true);
-    try {
-      const { ocrImage } = await import("@/lib/notes/ocr");
-      const r = await ocrImage(f, pack.id);
-      setText((t) => (t ? `${t}\n${r.text}` : r.text));
-      toast.info("Texto reconocido: revísalo antes de guardar");
-    } catch (e) {
-      toast.error("No se pudo leer la foto", (e as Error).message);
-    } finally {
-      setOcrBusy(false);
-    }
-  };
   const create = async () => {
     const s = await createSet({ title: title || (topic ? `Ejercicios: ${topic}` : `Clase ${date}`), date, topic, unitId: unitId || undefined, tags: unitId ? [unitId] : [] });
     const valid = rows.filter((r) => !r.error);
-    if (valid.length) await addItems(s.id, valid.map((r) => ({ es: r.es, answers: r.answers, hint: r.hint, unitId: unitId || undefined })));
+    if (valid.length) await addItems(s.id, valid.map((r) => toRow(r, unitId || undefined)));
     onOpenChange(false);
     setText("");
     setTitle("");
@@ -243,17 +227,11 @@ function NewSetDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpen
         <div>
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
             <Label htmlFor="wb-text">Frases (una por línea; opcional: «español | solución · otra solución | pista»)</Label>
-            <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()} disabled={ocrBusy}>
-              <Camera /> {ocrBusy ? "Leyendo…" : "Foto del cuaderno"}
-            </Button>
-            <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} aria-label="Foto del cuaderno" />
+            <PhotoButton onText={(t) => setText((old) => (old.trim() ? `${old.trimEnd()}\n${t}` : t))} />
           </div>
           <Textarea id="wb-text" value={text} onChange={(e) => setText(e.target.value)} className="min-h-36 font-mono text-sm" placeholder={"Hoy como en casa. | 我今天在家吃饭。 · 今天我在家吃饭。\nMi hermano tiene dos gatos.\n¿Dónde está el profesor? | 老师在哪儿？ | pista: 在 para «estar en»"} />
-          {rows.length ? (
-            <p className="mt-1 text-xs text-ink-faint">
-              {rows.filter((r) => !r.error).length} frases · {rows.filter((r) => r.answers.length).length} con solución · {rows.filter((r) => r.error).length} con aviso
-            </p>
-          ) : null}
+          <p className="mt-1 text-xs text-ink-faint">Para «haz la pregunta», escribe debajo de la frase una línea por pregunta: «P: ¿Con quién?».</p>
+          {rows.length ? <p className="mt-1 text-xs text-ink-faint">{countLabel(rows)}</p> : null}
           {rows.filter((r) => r.error).slice(0, 3).map((r) => (
             <p key={r.line} className="text-xs text-danger">
               Línea {r.line}: {r.error}
@@ -283,6 +261,7 @@ function SetView({ id, onPractice }: { id: string; onPractice: (dueOnly: boolean
   const [editing, setEditing] = useState<string | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   const rows = useMemo(() => parseWorkbookText(text), [text]);
+  const groups = useMemo(() => groupItems(items), [items]);
   const [now] = useState(() => Date.now());
   if (!set) return <Card className="text-sm text-ink-faint">Conjunto no encontrado.</Card>;
   const due = items.filter((i) => i.due <= now || i.state === 0).length;
@@ -308,64 +287,101 @@ function SetView({ id, onPractice }: { id: string; onPractice: (dueOnly: boolean
       />
       {adding ? (
         <Card className="space-y-2">
-          <Textarea value={text} onChange={(e) => setText(e.target.value)} className="min-h-28 font-mono text-sm" placeholder={"Una frase por línea · español | solución · otra | pista"} aria-label="Frases nuevas" />
-          <div className="flex justify-end gap-2">
+          <Textarea value={text} onChange={(e) => setText(e.target.value)} className="min-h-28 font-mono text-sm" placeholder={"Una frase por línea · español | solución · otra | pista\nP: ¿Con quién?   ← pregunta que hay que hacer sobre la frase de arriba"} aria-label="Frases nuevas" />
+          {rows.length ? <p className="text-xs text-ink-faint">{countLabel(rows)}</p> : null}
+          {rows.filter((r) => r.error).slice(0, 3).map((r) => (
+            <p key={r.line} className="text-xs text-danger">
+              Línea {r.line}: {r.error}
+            </p>
+          ))}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span className="mr-auto">
+              <PhotoButton onText={(t) => setText((old) => (old.trim() ? `${old.trimEnd()}\n${t}` : t))} />
+            </span>
             <Button variant="ghost" onClick={() => setAdding(false)}>
               Cancelar
             </Button>
-            <Button variant="ink" onClick={async () => { await addItems(id, rows.filter((r) => !r.error).map((r) => ({ es: r.es, answers: r.answers, hint: r.hint, unitId: set.unitId }))); setText(""); setAdding(false); }} disabled={!rows.filter((r) => !r.error).length}>
+            <Button variant="ink" onClick={async () => { await addItems(id, rows.filter((r) => !r.error).map((r) => toRow(r, set.unitId))); setText(""); setAdding(false); }} disabled={!rows.filter((r) => !r.error).length}>
               Añadir {rows.filter((r) => !r.error).length}
             </Button>
           </div>
         </Card>
       ) : null}
       <ol className="space-y-2">
-        {items.map((it, i) => (
-          <li key={it.id} className="card-paper p-3">
-            <div className="flex items-start gap-3">
-              <span className="tabular mt-0.5 w-6 shrink-0 text-right text-xs text-ink-faint">{i + 1}.</span>
-              <div className="min-w-0 flex-1">
-                {editing === it.id ? (
-                  <ItemEditor item={it} onDone={() => setEditing(null)} />
-                ) : (
-                  <>
-                    <p className="text-ink"><Mixed>{it.es}</Mixed></p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-faint">
-                      {it.answers.length ? (
-                        <span className="inline-flex items-center gap-1 text-celadon-ink">
-                          <Check className="size-3" /> {it.answers.length} solución{it.answers.length > 1 ? "es" : ""}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-gold-ink">
-                          <Lightbulb className="size-3" /> sin solución del profesor: corrección por reglas
-                        </span>
-                      )}
-                      {it.attempts ? (
-                        <span>
-                          {it.attempts} intento{it.attempts > 1 ? "s" : ""} · última nota {it.lastScore ?? "—"}
-                        </span>
-                      ) : null}
-                      {it.hint ? <span>pista: <Mixed>{it.hint}</Mixed></span> : null}
-                    </p>
-                    <ItemAnswer item={it} setTitle={set.title} />
-                  </>
-                )}
-              </div>
-              <div className="flex shrink-0 gap-0.5">
-                <Button size="icon-sm" variant="ghost" onClick={() => setHistory(history === it.id ? null : it.id)} aria-label="Historial de intentos">
-                  <History />
-                </Button>
-                <Button size="icon-sm" variant="ghost" onClick={() => setEditing(editing === it.id ? null : it.id)} aria-label="Editar">
-                  <Plus className="rotate-45" />
-                </Button>
-                <Button size="icon-sm" variant="ghost" className="text-danger" onClick={() => void deleteItem(it.id)} aria-label="Borrar frase">
-                  <Trash2 />
-                </Button>
-              </div>
+        {groups.map((g, i) => {
+          const it = g.base;
+          const tools = (x: ExerciseItem) => (
+            <div className="flex shrink-0 gap-0.5">
+              <Button size="icon-sm" variant="ghost" onClick={() => setHistory(history === x.id ? null : x.id)} aria-label="Historial de intentos">
+                <History />
+              </Button>
+              <Button size="icon-sm" variant="ghost" onClick={() => setEditing(editing === x.id ? null : x.id)} aria-label="Editar">
+                <Plus className="rotate-45" />
+              </Button>
+              <Button size="icon-sm" variant="ghost" className="text-danger" onClick={() => void deleteItem(x.id)} aria-label="Borrar frase">
+                <Trash2 />
+              </Button>
             </div>
-            {history === it.id ? <AttemptHistory itemId={it.id} /> : null}
-          </li>
-        ))}
+          );
+          const status = (x: ExerciseItem) => (
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-faint">
+              {x.answers.length ? (
+                <span className="inline-flex items-center gap-1 text-celadon-ink">
+                  <Check className="size-3" /> {x.answers.length} solución{x.answers.length > 1 ? "es" : ""}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-gold-ink">
+                  <Lightbulb className="size-3" /> sin solución del profesor: corrección por reglas
+                </span>
+              )}
+              {x.attempts ? (
+                <span>
+                  {x.attempts} intento{x.attempts > 1 ? "s" : ""} · última nota {x.lastScore ?? "—"}
+                </span>
+              ) : null}
+              {x.hint ? <span>pista: <Mixed>{x.hint}</Mixed></span> : null}
+            </p>
+          );
+          return (
+            <li key={(it ?? g.questions[0]).id} className="card-paper p-3">
+              <div className="flex items-start gap-3">
+                <span className="tabular mt-0.5 w-6 shrink-0 text-right text-xs text-ink-faint">{i + 1}.</span>
+                <div className="min-w-0 flex-1">
+                  {it && editing === it.id ? (
+                    <ItemEditor item={it} onDone={() => setEditing(null)} />
+                  ) : it ? (
+                    <>
+                      <p className={cn("text-ink", g.questions.length && "font-serif-es text-lg leading-snug")}><Mixed>{it.es}</Mixed></p>
+                      {status(it)}
+                      <ItemAnswer item={it} setTitle={set.title} />
+                    </>
+                  ) : (
+                    <p className="font-serif-es text-lg leading-snug text-ink"><Mixed>{questionOf(g.questions[0])?.context}</Mixed></p>
+                  )}
+                </div>
+                {it ? tools(it) : null}
+              </div>
+              {it && history === it.id ? <AttemptHistory itemId={it.id} /> : null}
+              {g.questions.length ? (
+                <div className="ml-9 mt-3 border-t border-line/70 pt-2">
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-cinnabar-ink">Haz las preguntas en chino</p>
+                  <ul className="divide-y divide-line/60">
+                    {g.questions.map((q) => (
+                      <li key={q.id} className="py-2">
+                        {editing === q.id ? (
+                          <ItemEditor item={q} onDone={() => setEditing(null)} />
+                        ) : (
+                          <ItemAnswer item={q} setTitle={set.title} label={questionOf(q)?.q ?? q.es} extra={tools(q)} />
+                        )}
+                        {history === q.id ? <AttemptHistory itemId={q.id} /> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
       </ol>
       {!items.length ? <p className="text-sm text-ink-faint">Este conjunto está vacío: añade frases.</p> : null}
       <div className="flex justify-end">
@@ -375,6 +391,66 @@ function SetView({ id, onPractice }: { id: string; onPractice: (dueOnly: boolean
       </div>
       <p className="text-xs text-ink-faint">{pack.id === "zh" ? "" : "El motor de corrección por reglas solo existe para el chino."}</p>
     </div>
+  );
+}
+
+const toRow = (r: ParsedLine, unitId?: string) => ({ es: r.es, answers: r.answers, hint: r.hint, kind: r.kind, context: r.context, unitId });
+
+function countLabel(rows: ParsedLine[]): string {
+  const ok = rows.filter((r) => !r.error);
+  const questions = ok.filter((r) => r.kind === "question").length;
+  const warn = rows.length - ok.length;
+  return [`${ok.length - questions} frases`, questions ? `${questions} preguntas que formular` : "", `${ok.filter((r) => r.answers.length).length} con solución`, warn ? `${warn} con aviso` : ""].filter(Boolean).join(" · ");
+}
+
+/**
+ * «Foto de la hoja»: una o varias fotos de las hojas de ejercicios. De cada una salen solo las frases (sin título,
+ * enunciado ni número) y las preguntas «P:», ya en el formato del cuadro de texto para repasarlas antes de guardar.
+ */
+function PhotoButton({ onText }: { onText: (text: string) => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [status, setStatus] = useState("");
+  const onFiles = async (list: FileList | null) => {
+    const files = [...(list ?? [])];
+    if (!files.length) return;
+    try {
+      const [{ ocrWorkbookPhoto }, { exercisesToText }] = await Promise.all([import("@/lib/notes/ocr"), import("@/lib/notes/workbook-photo")]);
+      let sentences = 0;
+      let questions = 0;
+      const review: string[] = [];
+      for (const [i, file] of files.entries()) {
+        const label = files.length > 1 ? `Foto ${i + 1} de ${files.length}` : "Leyendo la foto";
+        setStatus(`${label}…`);
+        const r = await ocrWorkbookPhoto(file, (p) => setStatus(`${label} · ${Math.round(p * 100)} %`));
+        if (!r.items.length) {
+          review.push(`${files.length > 1 ? `foto ${i + 1}: ` : ""}no he encontrado frases`);
+          continue;
+        }
+        onText(exercisesToText(r.items));
+        sentences += r.items.length;
+        questions += r.items.reduce((n, it) => n + it.questions.length, 0);
+        const where = files.length > 1 ? `foto ${i + 1}: ` : "";
+        for (const it of r.items.filter((x) => x.doubtful)) review.push(`${where}«${it.es}»`);
+        if (r.missing.length) review.push(`${where}parece que falta la ${r.missing.join(", la ")}`);
+      }
+      const got = `${sentences} frases${questions ? ` y ${questions} preguntas` : ""}`;
+      if (!sentences) toast.error("No he encontrado frases en la foto", "Prueba con más luz y la hoja recta, o escríbelas a mano.");
+      else if (review.length) toast.info(`${got}. Repasa antes de guardar`, review.slice(0, 6).join(" · ") + (review.length > 6 ? ` · y ${review.length - 6} más` : ""));
+      else toast.info(`${got} listas`, "Solo las frases: sin títulos, enunciados ni números.");
+    } catch (e) {
+      toast.error("No se pudo leer la foto", (e as Error).message);
+    } finally {
+      setStatus("");
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()} disabled={Boolean(status)}>
+        <Camera /> {status || "Foto de la hoja"}
+      </Button>
+      <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void onFiles(e.target.files)} aria-label="Fotos de la hoja de ejercicios" />
+    </>
   );
 }
 
@@ -406,7 +482,11 @@ function TeacherPinyin({ text, className }: { text: string; className?: string }
  * Responder una frase desde la lista, sin abrir una sesión: escribe tu respuesta (se guarda sola), añade si quieres
  * la corrección del profesor y pulsa «Corregir» cuando quieras. Muestra el panel por capas y si coincide con el profesor.
  */
-function ItemAnswer({ item, setTitle }: { item: ExerciseItem; setTitle?: string }) {
+/**
+ * Respuesta a un ítem. Con `label` es la variante en una fila de las preguntas de una frase («P: ¿Con quién?» a la
+ * izquierda, la respuesta al lado, como el renglón de la hoja); la corrección del profesor queda plegada debajo.
+ */
+function ItemAnswer({ item, setTitle, label, extra }: { item: ExerciseItem; setTitle?: string; label?: string; extra?: React.ReactNode }) {
   const pack = usePack();
   const tutorOn = useSettings((s) => Boolean(s.settings.tutor?.provider && s.settings.tutor.provider !== "none" && s.settings.tutor.correct));
   const joined = item.answers.join(" · ");
@@ -441,7 +521,7 @@ function ItemAnswer({ item, setTitle }: { item: ExerciseItem; setTitle?: string 
       const { correct, normalizeAnswer } = await import("@/lib/correction");
       const tutor = tutorOn ? (await import("@/lib/tutor/corrector")).tutorCorrector : undefined;
       const mode: AnswerMode = normalizeAnswer(answer).kind === "pinyin" ? "pinyin" : "hanzi";
-      const r = await correct({ es: item.es, answer, references: refs, mode, hint: item.hint, grammarIds: item.grammarIds, useTutor: tutorOn }, { lexicon: getLexicon(), tutor });
+      const r = await correct({ es: itemPrompt(item), answer, references: refs, mode, hint: item.hint, grammarIds: item.grammarIds, useTutor: tutorOn }, { lexicon: getLexicon(), tutor });
       setReport(r);
       if (refs.length) {
         const mine = normalizeAnswer(answer).text;
@@ -456,36 +536,68 @@ function ItemAnswer({ item, setTitle }: { item: ExerciseItem; setTitle?: string 
     }
   };
 
+  const answerInput = (
+    <Input
+      value={answer}
+      onChange={(e) => onChangeWithTones(e, setAnswer)}
+      onBlur={saveDraft}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") void run();
+      }}
+      lang={pack.bcp47}
+      className={cn("text-lg", pack.meta.cssClass, label && "min-w-0 flex-1 basis-56")}
+      placeholder={label ? "la pregunta en chino: hanzi o pinyin" : "hanzi o pinyin (wo3 zai4 jia1…)"}
+      aria-label={`Mi respuesta: ${itemPrompt(item)}`}
+    />
+  );
+  const teacherInput = (
+    <>
+      <Input value={teacher} onChange={(e) => onChangeWithTones(e, setTeacher)} onBlur={() => void saveTeacher()} lang={pack.bcp47} className={cn("text-lg", pack.meta.cssClass)} placeholder="la frase que te dio el profesor · otra válida" aria-label={`Corrección del profesor: ${itemPrompt(item)}`} />
+      {pack.id === "zh" ? <TeacherPinyin text={teacher} className="mt-1 text-sm" /> : null}
+    </>
+  );
+  const correctButton = (
+    <Button size="sm" variant="ink" onClick={() => void run()} disabled={busy || !answer.trim()}>
+      <Check /> {busy ? "Corrigiendo…" : "Corregir"}
+    </Button>
+  );
+
   return (
-    <div className="mt-2 space-y-2 border-t border-line/70 pt-2">
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className="block text-xs">
-          <span className="mb-1 block font-medium text-ink-soft">Mi respuesta</span>
-          <Input
-            value={answer}
-            onChange={(e) => onChangeWithTones(e, setAnswer)}
-            onBlur={saveDraft}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void run();
-            }}
-            lang={pack.bcp47}
-            className={cn("text-lg", pack.meta.cssClass)}
-            placeholder="hanzi o pinyin (wo3 zai4 jia1…)"
-            aria-label={`Mi respuesta: ${item.es}`}
-          />
-        </label>
-        <label className="block text-xs">
-          <span className="mb-1 block font-medium text-ink-soft">Corrección del profesor (opcional)</span>
-          <Input value={teacher} onChange={(e) => onChangeWithTones(e, setTeacher)} onBlur={() => void saveTeacher()} lang={pack.bcp47} className={cn("text-lg", pack.meta.cssClass)} placeholder="la frase que te dio el profesor · otra válida" aria-label={`Corrección del profesor: ${item.es}`} />
-          {pack.id === "zh" ? <TeacherPinyin text={teacher} className="mt-1 text-sm" /> : null}
-        </label>
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {!teacher.trim() ? <span className="mr-auto text-[11px] text-ink-faint">Sin corrección del profesor se corrige con las reglas de gramática{tutorOn ? " y el tutor" : ""}.</span> : null}
-        <Button size="sm" variant="ink" onClick={() => void run()} disabled={busy || !answer.trim()}>
-          <Check /> {busy ? "Corrigiendo…" : "Corregir"}
-        </Button>
-      </div>
+    <div className={label ? "space-y-1.5" : "mt-2 space-y-2 border-t border-line/70 pt-2"}>
+      {label ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-full shrink-0 text-sm font-medium text-ink sm:w-44">
+              <span className="mr-1 text-ink-faint">P:</span>
+              <Mixed>{label}</Mixed>
+            </span>
+            {answerInput}
+            {correctButton}
+            {extra}
+          </div>
+          <details className="text-xs text-ink-faint sm:ml-46" open={Boolean(joined) || undefined}>
+            <summary className="cursor-pointer">Corrección del profesor{joined ? "" : " (opcional)"}{item.attempts ? ` · ${item.attempts} intento${item.attempts > 1 ? "s" : ""}, última nota ${item.lastScore ?? "—"}` : ""}</summary>
+            <div className="mt-1">{teacherInput}</div>
+          </details>
+        </>
+      ) : (
+        <>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block text-xs">
+              <span className="mb-1 block font-medium text-ink-soft">Mi respuesta</span>
+              {answerInput}
+            </label>
+            <label className="block text-xs">
+              <span className="mb-1 block font-medium text-ink-soft">Corrección del profesor (opcional)</span>
+              {teacherInput}
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {!teacher.trim() ? <span className="mr-auto text-[11px] text-ink-faint">Sin corrección del profesor se corrige con las reglas de gramática{tutorOn ? " y el tutor" : ""}.</span> : null}
+            {correctButton}
+          </div>
+        </>
+      )}
       {match ? (
         <p
           role="status"
@@ -505,7 +617,7 @@ function ItemAnswer({ item, setTitle }: { item: ExerciseItem; setTitle?: string 
           {match.kind !== "same" && pack.id === "zh" ? <TeacherPinyin text={match.teacher} className="mt-0.5 text-sm" /> : null}
         </p>
       ) : null}
-      {report ? <CorrectionPanel report={report} es={item.es} /> : null}
+      {report ? <CorrectionPanel report={report} es={itemPrompt(item)} /> : null}
     </div>
   );
 }
@@ -574,7 +686,7 @@ function PracticeSession({ items, title, onExit }: { items: ExerciseItem[]; titl
       if (useDictionary.getState().status !== "ready") await useDictionary.getState().load().catch(() => undefined);
       const { correct } = await import("@/lib/correction");
       const tutor = tutorOn ? (await import("@/lib/tutor/corrector")).tutorCorrector : undefined;
-      const target = extra ?? { es: item.es, zh: "" };
+      const target = extra ?? { es: itemPrompt(item), zh: "" };
       const r = await correct({ es: target.es, answer, references: extra ? [extra.zh] : item.answers, mode, hint: item.hint, grammarIds: item.grammarIds, useTutor: Boolean(tutorOn) }, { lexicon: getLexicon(), tutor });
       setReport(r);
       if (!extra) {
@@ -605,6 +717,7 @@ function PracticeSession({ items, title, onExit }: { items: ExerciseItem[]; titl
       </div>
     );
   }
+  const asked = questionOf(item);
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="flex items-center justify-between text-xs text-ink-faint">
@@ -618,8 +731,9 @@ function PracticeSession({ items, title, onExit }: { items: ExerciseItem[]; titl
       </div>
       <Progress value={(idx / items.length) * 100} className="h-1.5" />
       <Card className="space-y-3">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">{extra ? "Práctica extra · misma estructura" : "Traduce al chino"}</p>
-        <p className="font-serif-es text-2xl leading-snug text-ink"><Mixed>{extra ? extra.es : item.es}</Mixed></p>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">{extra ? "Práctica extra · misma estructura" : asked ? "Haz esta pregunta en chino" : "Traduce al chino"}</p>
+        {asked && !extra ? <p className="text-sm leading-snug text-ink-soft">Sobre la frase: <Mixed>{asked.context}</Mixed></p> : null}
+        <p className="font-serif-es text-2xl leading-snug text-ink"><Mixed>{extra ? extra.es : asked ? asked.q : item.es}</Mixed></p>
         {item.hint && !extra ? (
           <details className="text-xs text-ink-faint">
             <summary className="cursor-pointer">pista</summary>
@@ -642,7 +756,7 @@ function PracticeSession({ items, title, onExit }: { items: ExerciseItem[]; titl
       </Card>
       {report ? (
         <>
-          <CorrectionPanel report={report} es={extra ? extra.es : item.es} onPractice={practiceExtra} />
+          <CorrectionPanel report={report} es={extra ? extra.es : itemPrompt(item)} onPractice={practiceExtra} />
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="secondary" onClick={() => { setReport(null); setAnswer(""); }}>
               Otra vez

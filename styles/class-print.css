@@ -1,0 +1,140 @@
+/* ==========================================================================
+   Hojas de apuntes para imprimir (Apuntes → Mis clases → Imprimir).
+   Maqueta de cuadernillo: tinta negra sobre blanco, filetes finos, títulos al margen.
+   A propósito sin tarjetas, sin esquinas redondeadas y sin fondos: tiene que salir
+   bien en una impresora en blanco y negro y sin «gráficos de fondo».
+   ========================================================================== */
+.hj {
+  --hj-ink: #161412;
+  --hj-soft: #47423b;
+  --hj-faint: #6f695f;
+  --hj-hair: #bdb6a9;
+  --hj-red: #a3301e;
+}
+
+.hj-sheet {
+  box-sizing: border-box;
+  max-width: 210mm;
+  margin: 0 auto 28px;
+  padding: 14mm 15mm 16mm;
+  background: #fff;
+  color: var(--hj-ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18), 0 10px 30px -14px rgb(0 0 0 / 0.35);
+  font-family: var(--font-serif);
+  font-variation-settings: "opsz" 14, "SOFT" 0;
+  font-size: 10pt;
+  line-height: 1.4;
+  text-align: left;
+  hyphens: auto;
+}
+.hj-sheet [lang^="zh"] {
+  font-family: var(--font-kai);
+  font-size: 1.16em;
+  line-height: 1.2;
+  hyphens: none;
+}
+.hj-sheet .hj-zh { font-size: 13pt; line-height: 1.25; }
+.hj-sheet .hj-zh [lang^="zh"] { font-size: 1em; }
+.hj-sheet p { margin: 0; }
+.hj-sheet ol, .hj-sheet ul { margin: 0; padding: 0; list-style: none; }
+.hj-py { display: block; font-size: 8.4pt; color: var(--hj-faint); font-family: var(--font-sans); letter-spacing: 0.01em; }
+
+/* ---------- Cabecera de la clase: «Clase 12» y el título, nada más ---------- */
+.hj-head { padding-bottom: 2.6mm; border-bottom: 2.2pt double var(--hj-ink); break-after: avoid; break-inside: avoid; }
+.hj-head small { display: block; margin-bottom: 0.8mm; font-size: 8.5pt; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--hj-red); }
+.hj-head h2 {
+  margin: 0;
+  font-size: 15pt;
+  font-weight: 600;
+  line-height: 1.16;
+  font-variation-settings: "opsz" 36, "SOFT" 0;
+  text-wrap: balance;
+  hyphens: none;
+}
+.hj-head h2 [lang^="zh"] { font-size: 1.05em; }
+.hj-homework { margin-top: 2.5mm !important; font-size: 9.6pt; }
+.hj-homework b { font-weight: 600; }
+
+/* ---------- Secciones ---------- */
+.hj-sec {
+  display: flex;
+  align-items: baseline;
+  gap: 3mm;
+  margin: 6.5mm 0 3mm;
+  font-size: 9pt;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  break-after: avoid;
+}
+.hj-sec::after { content: ""; flex: 1; border-bottom: 0.5pt solid var(--hj-ink); transform: translateY(-1mm); }
+
+/* ---------- Estructuras: título al margen, explicación a la derecha ---------- */
+.hj-gram { display: grid; grid-template-columns: 40mm 1fr; column-gap: 5mm; padding: 2.6mm 0; border-bottom: 0.4pt solid var(--hj-hair); break-inside: avoid; }
+.hj-gram:last-child { border-bottom: 0; }
+.hj-gram h3 { margin: 0; font-size: 10pt; font-weight: 600; line-height: 1.25; hyphens: none; }
+.hj-gram h3 i { display: block; font-style: normal; font-weight: 400; font-size: 8.5pt; color: var(--hj-faint); margin-bottom: 0.6mm; }
+.hj-pattern { display: inline-block; margin-bottom: 1.6mm !important; padding: 1mm 2.6mm 1.1mm; border: 0.6pt solid var(--hj-ink); font-size: 10pt; font-weight: 500; hyphens: none; }
+.hj-examples { margin-top: 1.8mm !important; }
+.hj-examples li { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); column-gap: 4mm; align-items: baseline; padding: 0.5mm 0; break-inside: avoid; }
+.hj-examples .es { font-style: italic; color: var(--hj-soft); font-size: 9.8pt; }
+.hj-said { margin-top: 1.6mm !important; padding-left: 3mm; border-left: 1.4pt solid var(--hj-ink); font-style: italic; font-size: 9.6pt; color: var(--hj-soft); }
+
+/* Esquema: solo el patrón y los ejemplos */
+.hj-brief .hj-expl, .hj-brief .hj-said { display: none; }
+.hj-brief .hj-examples { margin-top: 0 !important; }
+
+/* ---------- Vocabulario nuevo (con su ejemplo debajo cuando lo hay) ---------- */
+.hj-vocab { columns: 2; column-gap: 9mm; column-rule: 0.4pt solid var(--hj-hair); font-size: 9.4pt; }
+.hj-vocab li { display: grid; grid-template-columns: 21mm 23mm 1fr; column-gap: 2mm; align-items: baseline; padding: 0.75mm 0; border-bottom: 0.4pt dotted var(--hj-hair); break-inside: avoid; }
+.hj-vocab .py { font-family: var(--font-sans); font-size: 8.4pt; color: var(--hj-soft); overflow-wrap: anywhere; }
+.hj-vocab .es { line-height: 1.25; }
+.hj-vocab .ex { grid-column: 2 / -1; margin-top: 0.4mm; font-size: 8.8pt; line-height: 1.3; color: var(--hj-soft); }
+.hj-vocab .ex .hj-zh { font-size: 11pt; color: var(--hj-ink); }
+.hj-vocab .ex .hj-py { font-size: 8pt; }
+.hj-vocab .ex i { display: block; }
+
+/* ---------- Frases ---------- */
+.hj-phrases { columns: 2; column-gap: 9mm; column-rule: 0.4pt solid var(--hj-hair); }
+.hj-phrases li { padding: 0.9mm 0; border-bottom: 0.4pt dotted var(--hj-hair); break-inside: avoid; }
+.hj-phrases .es { display: block; font-size: 9.4pt; font-style: italic; color: var(--hj-soft); }
+.hj-phrases .es small { display: block; font-size: 8.6pt; font-style: normal; color: var(--hj-faint); }
+
+/* ---------- Tablas de consulta (interrogativos) ---------- */
+.hj-table { width: 100%; border-collapse: collapse; font-size: 9.2pt; line-height: 1.3; }
+.hj-table th { padding: 0 2mm 1mm 0; text-align: left; font-size: 7.6pt; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--hj-faint); border-bottom: 0.5pt solid var(--hj-ink); }
+.hj-table td { padding: 0.9mm 3mm 0.9mm 0; vertical-align: baseline; border-bottom: 0.4pt dotted var(--hj-hair); }
+.hj-table tr { break-inside: avoid; }
+.hj-table td:first-child { white-space: nowrap; }
+.hj-table td:first-child [lang^="zh"] { font-size: 13pt; }
+.hj-table b { font-weight: 600; }
+.hj-table b [lang^="zh"] { font-weight: 400; }
+.hj-table td.ex { white-space: nowrap; }
+.hj-table td.ex .hj-zh { font-size: 12pt; }
+.hj-rules { counter-reset: hj-rule; font-size: 9.6pt; }
+.hj-rules li { counter-increment: hj-rule; position: relative; padding-left: 6mm; margin-bottom: 1.4mm; break-inside: avoid; }
+.hj-rules li::before { content: counter(hj-rule) "."; position: absolute; left: 0; color: var(--hj-faint); }
+
+/* ---------- Pantalla estrecha: el margen pasa arriba ---------- */
+@media screen and (max-width: 640px) {
+  .hj-sheet { padding: 22px 18px 28px; }
+  .hj-gram { grid-template-columns: 1fr; row-gap: 1.5mm; }
+  .hj-vocab, .hj-phrases { columns: 1; }
+  .hj-table { display: block; overflow-x: auto; }
+  .hj-examples li { grid-template-columns: 1fr; }
+}
+
+/* ---------- Papel ---------- */
+/* El @page (A4, márgenes y pie con el número) lo pone la propia página mientras está abierta: aquí afectaría
+   a todo lo demás que se imprime en la app. */
+@media print {
+  html:has(.hj), html:has(.hj) body { background: #fff !important; }
+  main:has(.hj) { max-width: none !important; padding: 0 !important; }
+  body:has(.hj) header:not(.hj header) { display: none !important; }
+  .hj-sheet { max-width: none; margin: 0; padding: 0; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* las clases van seguidas (menos papel); con .hj-apart cada una empieza en hoja nueva */
+  .hj-sheet + .hj-sheet { margin-top: 13mm; }
+  .hj-apart .hj-sheet + .hj-sheet, .hj-sheet + .hj-ref { margin-top: 0; break-before: page; }
+  /* ojo: nada de break-after en los h3 de .hj-gram; en una rejilla encadena todas las estructuras y manda la sección entera a la hoja siguiente */
+  .hj-sheet p, .hj-sheet li { orphans: 2; widows: 2; }
+}

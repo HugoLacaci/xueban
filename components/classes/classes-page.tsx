@@ -7,7 +7,7 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowLeft, Download, NotebookPen, Search, Sparkles } from "lucide-react";
+import { ArrowLeft, Download, NotebookPen, Printer, Search, Sparkles } from "lucide-react";
 import Link from "@/lib/languages/link";
 import { db, type ExerciseItem, type Note } from "@/lib/db";
 import { usePack } from "@/lib/languages/provider";
@@ -87,6 +87,13 @@ export function ClassesPage() {
               <Button asChild>
                 <Link href="/apuntes/clases/ponte-al-dia">
                   <Sparkles /> Ponte al día
+                </Link>
+              </Button>
+            ) : null}
+            {imported.length ? (
+              <Button variant="ghost" asChild>
+                <Link href="/apuntes/clases/imprimir">
+                  <Printer /> Imprimir
                 </Link>
               </Button>
             ) : null}
