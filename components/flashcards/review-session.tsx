@@ -34,6 +34,8 @@ const TYPE_LABEL: Record<CardType, string> = {
 };
 
 const SWIPE_THRESHOLD = 80;
+/** Olvidos a partir de los que una tarjeta es «rebelde» (leech): se sugiere cambiar de estrategia. */
+const LEECH_LAPSES = 5;
 
 /** Estilo de cada botón de valoración: 绛 (otra vez) · 赭金 (difícil) · 青瓷 (bien) · 黛蓝 (fácil). */
 const GRADE_STYLE = [
@@ -77,6 +79,7 @@ export function ReviewSession() {
       ankiIsSource: ankiOnFor(settings, getActiveLang()) && settings.anki.srsSource === "anki",
       limit,
       includeNew: true,
+      separateSiblings: settings.separateSiblings !== false && !onlyNew,
     }).then(({ due, fresh }) => {
       const q = onlyNew ? fresh : interleave(due, fresh);
       setQueue(q);
@@ -425,6 +428,27 @@ function CardFace({ card, word, revealed, onReveal, onAutoRate }: { card: Card; 
         </Link>
       </div>
       {word.notes ? <p className="text-center text-sm text-ink-faint">{word.notes}</p> : null}
+      {card.lapses >= LEECH_LAPSES ? (
+        <div className="rounded-[10px] border border-gold/60 bg-gold/8 px-3 py-2 text-sm text-ink-soft">
+          <p className="font-medium text-gold-ink">Tarjeta rebelde: la has olvidado {card.lapses} veces</p>
+          <p className="mt-0.5">
+            Repetirla más no suele bastar. Prueba otra vía: apúntate una historia con sus componentes en la{" "}
+            <Link href={`/flashcards/${encodeURIComponent(word.id)}`} className="text-indigo underline underline-offset-2">
+              ficha
+            </Link>
+            , escucha la frase de ejemplo
+            {getActiveLang() === "zh" ? (
+              <>
+                {" "}o aprende a escribir sus caracteres en el{" "}
+                <Link href={`/caracteres?tab=taller&c=${encodeURIComponent(word.hanzi)}`} className="text-indigo underline underline-offset-2">
+                  Taller de hanzi
+                </Link>
+              </>
+            ) : null}
+            .
+          </p>
+        </div>
+      ) : null}
     </motion.div>
   );
 

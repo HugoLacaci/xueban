@@ -1,25 +1,23 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "@/lib/languages/link";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Brush, Grid3x3, History, Lightbulb, PenLine, Printer, Shuffle, X } from "lucide-react";
+import { Brush, Grid3x3, History, Lightbulb, PenLine, Printer, X } from "lucide-react";
 import { db } from "@/lib/db";
-import { getCharInfo, getHsk, loadCharInfo, loadHsk, lookup, RADICALS, radicalVariants, useDictionary, charsByRadical } from "../dictionary";
+import { getCharInfo, getHsk, loadCharInfo, loadHsk, RADICALS, radicalVariants, useDictionary, charsByRadical } from "../dictionary";
 import { useKnowledge } from "@/lib/knowledge";
 import { useSettings } from "@/lib/settings";
-import { wordPinyin } from "../pinyin/convert";
 import { Button } from "@/components/ui/button";
 import { Card, Dialog, DialogContent, PageHeader, Progress, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/primitives";
 import { Pinyin } from "@/components/target/reading";
-import { StrokeOrder } from "@/components/target/stroke-order";
 import { CharDetail } from "./char-detail";
 import { SealTag } from "@/components/ornament/seal";
-import { BrushCheck } from "@/components/ornament/ink-divider";
 import { CalligraphySheet } from "./calligraphy-sheet";
-import { cn, shuffle } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { Mixed } from "@/components/target/mixed";
 import { OriginTab } from "@/components/characters/origin-tab";
 import { MemorizeTab } from "@/components/characters/memorize";
+import { HanziWorkshop } from "@/components/characters/workshop";
 
 /** Chip de selección (tinta cuando está activo). */
 const chip = (on: boolean) => cn("min-h-9 rounded-[8px] border px-3 text-sm transition-colors", on ? "border-ink/60 bg-ink text-paper" : "border-line bg-paper-raised text-ink-soft hover:border-ink/30 hover:text-ink");
@@ -37,10 +35,20 @@ export function CharactersPage() {
   const [level, setLevel] = useState(1);
   const [radicalOrder, setRadicalOrder] = useState<"freq" | "strokes">("freq");
   const [sheetChars, setSheetChars] = useState<string[]>([]);
+  const [tab, setTab] = useState("taller");
+  const [focus, setFocus] = useState<string[] | undefined>();
 
   useEffect(() => {
     // ?q=马 (enlaces desde los artículos de origen) abre directamente la ficha del carácter
-    const q = new URLSearchParams(window.location.search).get("q");
+    const sp = new URLSearchParams(window.location.search);
+    const q = sp.get("q");
+    const t = sp.get("tab");
+    /* eslint-disable react-hooks/set-state-in-effect -- lectura única de la URL al montar (exportación estática) */
+    if (t) setTab(t);
+    else if (q) setTab("hsk");
+    const c = sp.get("c");
+    if (c) setFocus(Array.from(c).filter((x) => /[㐀-鿿]/.test(x)));
+    /* eslint-enable react-hooks/set-state-in-effect */
     const first = q ? Array.from(q).find((c) => /[㐀-鿿]/.test(c)) : undefined;
     void Promise.all([loadCharInfo(), loadHsk()]).then(() => {
       setReady(true);
@@ -87,23 +95,23 @@ export function CharactersPage() {
       <PageHeader
         title="Caracteres y radicales"
         zh="汉字"
-        subtitle="Aprende los caracteres por componentes: los 214 radicales (primero los ~50 más útiles), los caracteres del HSK 1 y práctica de escritura con cuadrícula 田字格."
+        subtitle="Aprende los caracteres por componentes: los 214 radicales (primero los ~50 más útiles), los caracteres del HSK 1 y el Taller de hanzi para aprender a escribirlos de memoria con repaso espaciado."
         action={
           <Button variant="secondary" asChild>
             <Link href="/diccionario">Buscar en el diccionario</Link>
           </Button>
         }
       />
-      <Tabs defaultValue="hsk">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto max-w-full flex-wrap justify-start">
+          <TabsTrigger value="taller">
+            <PenLine className="mr-1 size-4" /> Taller de hanzi
+          </TabsTrigger>
           <TabsTrigger value="hsk">
             <Grid3x3 className="mr-1 size-4" /> Caracteres HSK
           </TabsTrigger>
           <TabsTrigger value="radicals">
             <Brush className="mr-1 size-4" /> Radicales
-          </TabsTrigger>
-          <TabsTrigger value="write">
-            <PenLine className="mr-1 size-4" /> Practicar escritura
           </TabsTrigger>
           <TabsTrigger value="sheet">
             <Printer className="mr-1 size-4" /> Hoja de caligrafía
@@ -115,6 +123,10 @@ export function CharactersPage() {
             <Lightbulb className="mr-1 size-4" /> Memorizar
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="taller">
+          <HanziWorkshop hskPool={levelChars} focus={focus} />
+        </TabsContent>
 
         <TabsContent value="hsk">
           <Card>
@@ -201,9 +213,6 @@ export function CharactersPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="write">
-          <WritingPractice pool={levelChars} />
-        </TabsContent>
 
         <TabsContent value="sheet">
           <CalligraphySheet chars={sheetChars} setChars={setSheetChars} suggestions={levelChars.slice(0, 40)} />
@@ -277,118 +286,6 @@ function CharOrRadical({ ch, onNavigate }: { ch: string; onNavigate: (w: string)
         </Button>
       </div>
     </div>
-  );
-}
-
-function WritingPractice({ pool }: { pool: string[] }) {
-  const deck = useKnowledge((s) => s.deck);
-  const [source, setSource] = useState<"hsk" | "deck">("hsk");
-  const [queue, setQueue] = useState<string[]>([]);
-  const [idx, setIdx] = useState(0);
-  const [result, setResult] = useState<{ mistakes: number } | null>(null);
-  const [size, setSize] = useState(260);
-  const boxRef = useRef<HTMLDivElement>(null);
-  const dictStatus = useDictionary((s) => s.status);
-  const deckChars = useMemo(() => Array.from(new Set(Array.from(deck.keys()).flatMap((w) => Array.from(w)))), [deck]);
-
-  const start = () => {
-    const src = source === "hsk" ? pool : deckChars;
-    setQueue(shuffle(src).slice(0, 10));
-    setIdx(0);
-    setResult(null);
-  };
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width ?? 300;
-      setSize(Math.max(200, Math.min(320, Math.floor(w) - 16)));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const cur = queue[idx];
-  const entry = cur ? lookup(cur)[0] : undefined;
-  const info = cur ? getCharInfo(cur) : undefined;
-  void dictStatus;
-
-  const onComplete = async (r: { totalMistakes: number }) => {
-    setResult({ mistakes: r.totalMistakes });
-    const now = Date.now();
-    const st = await db.charStates.get(`zh:${cur}`);
-    await db.charStates.put({
-      id: `zh:${cur}`,
-      lang: "zh",
-      hanzi: cur,
-      known: st?.known ?? true,
-      canWrite: r.totalMistakes <= 2 ? true : (st?.canWrite ?? false),
-      mnemonic: st?.mnemonic,
-      writingAttempts: (st?.writingAttempts ?? 0) + 1,
-      writingMistakes: (st?.writingMistakes ?? 0) + r.totalMistakes,
-      lastPracticed: now,
-      updatedAt: now,
-    });
-    await db.exerciseAttempts.add({ lang: "zh", exerciseType: "writing", itemId: cur, itemKind: "character", skill: "writing", correct: r.totalMistakes <= 2, at: now, context: "practice" });
-  };
-
-  return (
-    <Card>
-      <div ref={boxRef} className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 text-sm" role="group" aria-label="Origen de los caracteres">
-          <span className="mr-1 text-ink-faint">Caracteres de</span>
-          <button onClick={() => setSource("hsk")} className={chip(source === "hsk")} aria-pressed={source === "hsk"}>
-            lista HSK
-          </button>
-          <button onClick={() => setSource("deck")} className={chip(source === "deck")} aria-pressed={source === "deck"}>
-            mi mazo ({deckChars.length})
-          </button>
-        </div>
-        <Button onClick={start} variant={queue.length ? "secondary" : "ink"}>
-          <Shuffle /> {queue.length ? "Nueva serie" : "Empezar (10 caracteres)"}
-        </Button>
-      </div>
-      {cur ? (
-        <div className="mt-5 flex flex-col items-center gap-3">
-          <p className="text-xs tabular-nums text-ink-faint">
-            {idx + 1} / {queue.length} · escribe el carácter en la cuadrícula (pista tras 2 fallos)
-          </p>
-          <div className="text-center">
-            <Pinyin text={entry?.p ?? wordPinyin(cur)} className="text-2xl" />
-            <p className="font-serif-es text-lg text-ink">{entry?.es ?? info?.definition ?? entry?.en?.[0]}</p>
-            {info ? (
-              <p className="text-xs text-ink-faint">
-                {info.strokes} trazos · radical <span lang="zh-CN" className="zh text-sm text-cinnabar">{info.radical}</span>
-              </p>
-            ) : null}
-          </div>
-          <div className="rounded-lg shadow-[var(--shadow-paper)]">
-            <StrokeOrder key={cur + idx} char={cur} mode="quiz" size={size} onQuizComplete={(r) => void onComplete(r)} controls={false} />
-          </div>
-          {result ? (
-            <div className="flex flex-col items-center gap-2 motion-safe:animate-pop">
-              <p className={cn("flex items-center gap-2 font-medium", result.mistakes <= 2 ? "text-celadon-ink" : "text-danger")}>
-                {result.mistakes <= 2 ? <BrushCheck size={22} /> : <X className="size-4" />}
-                {result.mistakes === 0 ? "¡Perfecto! 太棒了" : result.mistakes <= 2 ? `Bien (${result.mistakes} fallos)` : `Repásalo: ${result.mistakes} fallos`}
-              </p>
-              <Button
-                onClick={() => {
-                  setResult(null);
-                  setIdx((i) => i + 1);
-                }}
-                disabled={idx + 1 >= queue.length}
-              >
-                {idx + 1 >= queue.length ? "Serie terminada" : "Siguiente"}
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="mt-5 flex flex-col items-center gap-3 py-4 text-center">
-          <div className="tianzige size-36 rounded-lg opacity-60" aria-hidden="true" />
-          <p className="max-w-sm text-sm text-ink-faint">Pulsa «Empezar» para practicar el orden de trazos de 10 caracteres al azar. Cada intento se registra en tu progreso de escritura.</p>
-        </div>
-      )}
-    </Card>
   );
 }
 

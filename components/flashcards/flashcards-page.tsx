@@ -26,6 +26,7 @@ import { getActiveLang } from "@/lib/languages/registry";
 import { targetLang } from "@/lib/languages/registry";
 import { ui, pageNative } from "@/lib/languages/ui-text";
 import { Mixed } from "@/components/target/mixed";
+import { MethodGuide } from "./method-guide";
 
 type StateFilter = "all" | "new" | "learning" | "review" | "due";
 type WordState = "new" | "learning" | "review";
@@ -183,6 +184,8 @@ export function FlashcardsPage() {
           ) : null}
         </div>
       </section>
+
+      <MethodGuide />
 
       {/* Categorías */}
       <section>

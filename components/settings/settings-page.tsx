@@ -167,6 +167,7 @@ export function SettingsPage() {
               <Option value="dark">{THEME_LABELS[lang].dark}</Option>
             </Select>
           </Field>
+          <Toggle label="Tarjetas: separar las de una misma palabra (reconocimiento hoy; producción y escritura otro día)" checked={settings.separateSiblings !== false} onChange={(v) => set("separateSiblings", v)} />
           <Toggle label="Sonidos de acierto y error" checked={settings.sounds} onChange={(v) => set("sounds", v)} />
         </div>
         <InkDivider className="my-5" />

@@ -144,6 +144,13 @@ export interface QueueOptions {
   ankiIsSource?: boolean; // si Anki es la fuente de verdad, se excluyen tarjetas con estado en Anki
   limit?: number;
   includeNew?: boolean;
+  /**
+   * Separar hermanas (tarjetas de la misma palabra): en una sesión sale como mucho una tarjeta por palabra
+   * (las demás pendientes esperan, como «enterrar hermanas» en Anki) y de una palabra nueva solo se introduce
+   * primero el reconocimiento; producción, escritura, etc. entran otro día, cuando ya se ha repasado.
+   * Evita que una tarjeta «chive» la respuesta de su hermana y que el repaso mida memoria a cortísimo plazo.
+   */
+  separateSiblings?: boolean;
 }
 
 /** Construye la cola de repaso: pendientes (ordenadas por due) + nuevas (hasta el cupo diario restante). */
@@ -163,25 +170,61 @@ export async function buildQueue(opts: QueueOptions, now = Date.now()): Promise<
     if (opts.ankiIsSource && c.ankiState && c.ankiState !== "new") return false;
     return true;
   };
-  const due = all.filter((c) => ok(c) && c.state !== 0 && c.due <= now).sort((a, b) => a.due - b.due);
+  let due = all.filter((c) => ok(c) && c.state !== 0 && c.due <= now).sort((a, b) => a.due - b.due);
+  const sep = opts.separateSiblings && !opts.types?.length && !opts.wordIds?.length;
+  const dueWords = new Set<string>();
+  if (sep) {
+    due = due.filter((c) => {
+      if (dueWords.has(c.wordId)) return false;
+      dueWords.add(c.wordId);
+      return true;
+    });
+  }
   const today = await db.daily.get(`${getActiveLang()}:${todayKey()}`);
   const newToday = today?.newWords ?? 0;
   // nuevas introducidas hoy = tarjetas con first review hoy; aproximamos con reviewLogs de hoy en estado New
   const startOfDay = new Date();
   startOfDay.setHours(0, 0, 0, 0);
   const logsToday = await db.reviewLogs.where("[lang+review]").between([getActiveLang(), startOfDay.getTime()], [getActiveLang(), Infinity]).toArray();
-  const newWordsToday = new Set(logsToday.filter((l) => l.state === 0).map((l) => l.wordId)).size;
+  // Separando hermanas hay dos cupos diarios de newPerDay: palabras nuevas (su primera tarjeta) y hermanas
+  // de palabras empezadas otro día. Sin separar, el cupo es de palabras y entran todas sus tarjetas a la vez.
+  const introducedTodayCards = new Set(logsToday.filter((l) => l.state === 0).map((l) => l.cardId));
+  const seenBefore = new Set<string>();
+  if (sep) for (const c of all) if (c.state !== 0 && !introducedTodayCards.has(c.id)) seenBefore.add(c.wordId);
+  const introducedWords = new Set(logsToday.filter((l) => l.state === 0).map((l) => l.wordId));
+  const newWordsToday = sep ? Array.from(introducedWords).filter((w) => !seenBefore.has(w)).length : introducedWords.size;
+  const siblingsToday = sep ? logsToday.filter((l) => l.state === 0 && seenBefore.has(l.wordId)).length : 0;
   const remainingNew = Math.max(0, opts.newPerDay - newWordsToday);
+  const remainingSiblings = Math.max(0, opts.newPerDay - siblingsToday);
   let fresh: Card[] = [];
-  if (opts.includeNew !== false && remainingNew > 0) {
-    // agrupar por palabra: introducir todas las tarjetas de una palabra a la vez, en orden de creación
+  if (opts.includeNew !== false && (remainingNew > 0 || remainingSiblings > 0)) {
+    // agrupar por palabra, en orden de creación
     const byWord = new Map<string, Card[]>();
     for (const c of all) {
       if (!ok(c) || c.state !== 0) continue;
       byWord.set(c.wordId, [...(byWord.get(c.wordId) ?? []), c]);
     }
     const wordsOrdered = Array.from(byWord.entries()).sort((a, b) => a[1][0].createdAt - b[1][0].createdAt || a[0].localeCompare(b[0]));
-    for (const [, cards] of wordsOrdered.slice(0, remainingNew)) fresh.push(...cards.sort((a, b) => typeOrder(a.type) - typeOrder(b.type)));
+    if (sep) {
+      const started = new Set(all.filter((c) => c.state !== 0).map((c) => c.wordId));
+      let words = 0;
+      let siblings = 0;
+      for (const [wordId, cards] of wordsOrdered) {
+        if (dueWords.has(wordId)) continue; // ya sale una hermana en esta sesión
+        const first = cards.sort((a, b) => typeOrder(a.type) - typeOrder(b.type))[0];
+        if (!started.has(wordId)) {
+          if (words >= remainingNew) continue;
+          words++;
+          fresh.push(first);
+        } else if (seenBefore.has(wordId)) {
+          if (siblings >= remainingSiblings) continue;
+          siblings++;
+          fresh.push(first);
+        } // empezada hoy: sus hermanas entran otro día
+      }
+    } else if (remainingNew > 0) {
+      for (const [, cards] of wordsOrdered.slice(0, remainingNew)) fresh.push(...cards.sort((a, b) => typeOrder(a.type) - typeOrder(b.type)));
+    }
   }
   if (opts.limit) {
     due.splice(opts.limit);

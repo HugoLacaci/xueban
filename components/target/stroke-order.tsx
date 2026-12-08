@@ -51,6 +51,8 @@ export interface StrokeOrderProps {
   controls?: boolean;
   strokeColor?: string;
   speed?: number;
+  /** Fallos en un mismo trazo antes de mostrar la pista (false = nunca). Por defecto 2. */
+  hintAfterMisses?: number | false;
 }
 
 export const GRID_CLASS: Record<string, string> = { tianzige: "tianzige", renshucho: "renshucho", hangul: "hangul-grid" };
@@ -62,7 +64,7 @@ export function StrokeOrder(props: StrokeOrderProps) {
 }
 
 /** Animación / quiz con Hanzi Writer (datos offline de hanzi-writer-data). */
-function HanziWriterOrder({ char, size = 160, mode = "animate", grid = true, autoplay = true, showOutline = true, onQuizComplete, onMistake, className, controls = true, strokeColor, speed = 1 }: StrokeOrderProps) {
+function HanziWriterOrder({ char, size = 160, mode = "animate", grid = true, autoplay = true, showOutline = true, onQuizComplete, onMistake, className, controls = true, strokeColor, speed = 1, hintAfterMisses = 2 }: StrokeOrderProps) {
   const pack = usePack();
   const ref = useRef<HTMLDivElement>(null);
   const writerRef = useRef<Writer | null>(null);
@@ -99,7 +101,7 @@ function HanziWriterOrder({ char, size = 160, mode = "animate", grid = true, aut
       writerRef.current = w;
       if (mode === "quiz") {
         w.quiz({
-          showHintAfterMisses: 2,
+          showHintAfterMisses: hintAfterMisses,
           onMistake: (r) => onMistake?.(r),
           onComplete: (r) => {
             onQuizComplete?.(r);
@@ -121,7 +123,7 @@ function HanziWriterOrder({ char, size = 160, mode = "animate", grid = true, aut
   const startQuiz = () => {
     setQuizActive(true);
     writerRef.current?.quiz({
-      showHintAfterMisses: 2,
+      showHintAfterMisses: hintAfterMisses,
       onMistake: (r) => onMistake?.(r),
       onComplete: (r) => {
         onQuizComplete?.(r);

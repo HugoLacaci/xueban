@@ -3,17 +3,13 @@
  * Memorizar 记: palabras clave propias por componente (editables), mnemotecnia sugerida + historia y dibujo propios
  * (se guardan como apunte de tipo Carácter), método de la «película» para pinyin y tono (actor por inicial,
  * escenario por final, habitación por tono: asignaciones propias), comparador de caracteres parecidos con minitest,
- * práctica de escritura con repetición espaciada y tonos con color, gesto y palabra ancla.
+ * y tonos con color, gesto y palabra ancla.
  */
 import { useEffect, useMemo, useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
 import { Check, Pencil, Save, Search, Shuffle, Sparkles, X } from "lucide-react";
-import Link from "@/lib/languages/link";
 import { useLangRouter } from "@/lib/languages/link";
-import { db } from "@/lib/db";
 import { getCharInfo, loadCharInfo, lookupFirst, useDictionary } from "@/lib/languages/zh/dictionary";
 import { wordPinyin } from "@/lib/languages/zh/pinyin/convert";
-import { useKnowledge } from "@/lib/knowledge";
 import { FINALS, INITIALS, loadComponentKeywords, loadPalace, movieFor, savePalace, setUserKeyword, SIMILAR_PAIRS, suggestMnemonic, TONE_ROOMS, userKeywords, type ComponentKeyword, type PalaceAssignments } from "@/lib/hanzi/origin";
 import { createNote } from "@/lib/notes/repo";
 import { Button } from "@/components/ui/button";
@@ -35,7 +31,6 @@ export function MemorizeTab() {
         <TabsTrigger value="palace">Pinyin y tono: la película</TabsTrigger>
         <TabsTrigger value="similar">Parecidos</TabsTrigger>
         <TabsTrigger value="tones">Tonos</TabsTrigger>
-        <TabsTrigger value="writing">Escritura</TabsTrigger>
       </TabsList>
       <TabsContent value="keywords">
         <KeywordsPanel />
@@ -51,9 +46,6 @@ export function MemorizeTab() {
       </TabsContent>
       <TabsContent value="tones">
         <TonesPanel />
-      </TabsContent>
-      <TabsContent value="writing">
-        <WritingPanel />
       </TabsContent>
     </Tabs>
   );
@@ -377,80 +369,3 @@ function TonesPanel() {
 
 /* ------------------------------------------------------------------ escritura con repetición espaciada */
 
-function WritingPanel() {
-  const statesLive = useLiveQuery(() => db.charStates.where("lang").equals("zh").toArray(), []);
-  const [now] = useState(() => Date.now());
-  const deck = useKnowledge((s) => s.deck);
-  const due = useMemo(() => {
-    const states = statesLive ?? [];
-    const chars = new Set<string>();
-    for (const w of deck.values()) for (const c of w.hanzi) if (/[㐀-鿿]/.test(c)) chars.add(c);
-    const byChar = new Map(states.map((s) => [s.hanzi, s]));
-    // intervalo sencillo: 1, 3, 7, 14, 30 días según intentos sin fallos; los fallados vuelven antes
-    const list = Array.from(chars).map((c) => {
-      const s = byChar.get(c);
-      const ok = Math.max(0, (s?.writingAttempts ?? 0) - (s?.writingMistakes ?? 0));
-      const days = [1, 3, 7, 14, 30][Math.min(4, ok)] ?? 30;
-      const next = (s?.lastPracticed ?? 0) + days * 86400000;
-      return { c, s, next, canWrite: s?.canWrite ?? false };
-    });
-    return list.filter((x) => x.next <= now || !x.s).sort((a, b) => a.next - b.next);
-  }, [statesLive, deck, now]);
-  const [queue, setQueue] = useState<string[] | null>(null);
-  const [idx, setIdx] = useState(0);
-  const [key, setKey] = useState(0);
-  const start = () => {
-    setQueue(due.slice(0, 10).map((x) => x.c));
-    setIdx(0);
-  };
-  const done = async (mistakes: number) => {
-    const c = queue?.[idx];
-    if (!c) return;
-    const cur = await db.charStates.get(`zh:${c}`);
-    await db.charStates.put({ id: `zh:${c}`, lang: "zh", hanzi: c, known: cur?.known ?? true, canWrite: mistakes <= 2, writingAttempts: (cur?.writingAttempts ?? 0) + 1, writingMistakes: (cur?.writingMistakes ?? 0) + (mistakes > 2 ? 1 : 0), mnemonic: cur?.mnemonic, lastPracticed: Date.now(), updatedAt: Date.now() });
-    setIdx((i) => i + 1);
-    setKey((k) => k + 1);
-  };
-  const c = queue?.[idx];
-  return (
-    <div className="space-y-3">
-      <p className="text-sm text-ink-soft">
-        Escritura con repetición espaciada: los caracteres de tu mazo vuelven a los 1, 3, 7, 14 y 30 días; los que fallas, antes. Para «descomponer y reconstruir», usa Practicar → Por tipo → Caracteres (construir el carácter).
-      </p>
-      {!queue ? (
-        <Card className="flex flex-wrap items-center gap-3">
-          <span className="font-serif-es text-3xl text-ink tabular">{due.length}</span>
-          <span className="text-sm text-ink-soft">caracteres pendientes de escribir</span>
-          <Button variant="ink" onClick={start} disabled={!due.length} className="ml-auto">
-            Practicar 10
-          </Button>
-          <Button variant="outline" asChild>
-            <Link href="/practicar?mode=type">Descomponer y reconstruir</Link>
-          </Button>
-        </Card>
-      ) : c ? (
-        <Card className="flex flex-col items-center gap-3">
-          <p className="text-xs text-ink-faint tabular">
-            {idx + 1} / {queue.length}
-          </p>
-          <p className="text-sm text-ink">
-            Escribe <strong className="font-serif-es text-lg"><Mixed>{lookupFinal(c)}</Mixed></strong> · <Reading text={wordPinyin(c)} />
-          </p>
-          <StrokeOrder key={key} char={c} size={200} mode="quiz" showOutline={false} controls={false} onQuizComplete={(r) => void done(r.totalMistakes)} />
-          <AudioButton text={c} size="sm" />
-        </Card>
-      ) : (
-        <Card className="text-center">
-          <p className="font-serif-es text-lg text-ink">Ronda terminada</p>
-          <Button className="mt-2" variant="secondary" onClick={() => setQueue(null)}>
-            Volver
-          </Button>
-        </Card>
-      )}
-    </div>
-  );
-}
-
-function lookupFinal(c: string): string {
-  return lookupFirst(c)?.es?.split(/[;(]/)[0].trim() ?? c;
-}

@@ -63,6 +63,8 @@ export interface Settings {
   /** Whisper local (transformers.js) para reconocimiento de voz sin nube */
   whisper: { enabled: boolean; model: string };
   fsrs: { retention: number; maxInterval: number };
+  /** Tarjetas: separar las hermanas de una misma palabra (una por sesión; producción y escritura otro día). */
+  separateSiblings: boolean;
   sounds: boolean;
   onboardingDone: boolean;
   /** Apuntes: tour de la guía visto */
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tutorMemory: { notes: "", goals: "", disabled: false },
   whisper: { enabled: false, model: "Xenova/whisper-tiny" },
   fsrs: { retention: 0.9, maxInterval: 365 },
+  separateSiblings: true,
   sounds: true,
   onboardingDone: false,
   notesTourDone: false,

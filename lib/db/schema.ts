@@ -96,6 +96,24 @@ export interface Category {
   builtin: boolean;
 }
 
+/** Estado FSRS de la escritura de un carácter (Taller de hanzi, lib/hanzi/workshop.ts). */
+export interface WriteSrs {
+  due: number;
+  stability: number;
+  difficulty: number;
+  elapsed_days: number;
+  scheduled_days: number;
+  learning_steps: number;
+  reps: number;
+  lapses: number;
+  state: number;
+  last_review?: number;
+  /** Primer día que se estudió en el taller. */
+  introduced: number;
+  /** Última valoración (1–4). */
+  lastGrade?: number;
+}
+
 /** Estado de un carácter (hanzi / kanji / kana / jamo). Tabla `charStates`, id `${lang}:${char}`. */
 export interface CharacterState {
   id: string;
@@ -108,6 +126,10 @@ export interface CharacterState {
   writingMistakes: number;
   lastPracticed?: number;
   updatedAt: number;
+  /** Taller de hanzi: repaso espaciado (FSRS) de la escritura de memoria. Sin índice: no cambia el esquema. */
+  write?: WriteSrs;
+  /** Taller de hanzi: en cola para aprender a escribirlo (desde un texto, una tarjeta rebelde o un enlace). */
+  queuedAt?: number;
 }
 
 export interface LessonProgress {
