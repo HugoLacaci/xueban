@@ -2,6 +2,8 @@
 
 Diciembre de 2026. Qué hace el taller, por qué, y dónde está el código.
 
+> **Actualización (8-dic-2026):** el taller tiene ahora dos pistas, **Leer** (muchos caracteres, en el orden de la ruta recomendada) y **Escribir** (solo la lista de escritura del HSK, cuando ya los reconoces). Orden, cobertura, cupos y freno en [RUTA_CARACTERES.md](RUTA_CARACTERES.md); investigación completa en [INVESTIGACION_HANZI.md](INVESTIGACION_HANZI.md). Lo que sigue describe la pista Escribir.
+
 ## Qué dice la investigación (resumen)
 
 | Idea | Fuente | Cómo se aplica |

@@ -128,6 +128,8 @@ export interface CharacterState {
   updatedAt: number;
   /** Taller de hanzi: repaso espaciado (FSRS) de la escritura de memoria. Sin índice: no cambia el esquema. */
   write?: WriteSrs;
+  /** Taller de hanzi · Leer: repaso espaciado (FSRS) del reconocimiento (lectura y significado). */
+  read?: WriteSrs;
   /** Taller de hanzi: en cola para aprender a escribirlo (desde un texto, una tarjeta rebelde o un enlace). */
   queuedAt?: number;
 }

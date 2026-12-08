@@ -9,6 +9,7 @@ import {
   LEECH_LAPSES,
   orderByComponents,
   pickNewChars,
+  planReadSession,
   planSession,
   Rating,
   requeueAfterFail,
@@ -120,5 +121,69 @@ describe("Tarjetas · separar hermanas", () => {
     expect(sibling!.type).not.toBe("recognition");
     // y además una palabra nueva (cupos independientes)
     expect(q2.fresh.some((c) => c.wordId !== first.wordId)).toBe(true);
+  });
+});
+
+describe("Ruta de caracteres", () => {
+  it("cobertura, progreso por etapa y siguientes", async () => {
+    const { coverageOf, routeProgress, nextInRoute } = await import("@/lib/hanzi/route");
+    const data = { freqChars: "的一是不", freqPpm: [400000, 300000, 200000, 100000] };
+    expect(coverageOf(["的", "是", "的"], data)).toBeCloseTo(0.6);
+    expect(coverageOf(["龘"], data)).toBe(0);
+    const route = [
+      { c: "的", s: 1 },
+      { c: "一", s: 1 },
+      { c: "是", s: 2 },
+    ];
+    expect(routeProgress(route, (c) => c === "的")).toMatchObject({ stage: 1, doneInStage: 1, totalInStage: 2 });
+    expect(routeProgress(route, (c) => c !== "是")).toMatchObject({ stage: 2, doneInStage: 0 });
+    expect(nextInRoute(route, (c) => c === "的", 5).map((r) => r.c)).toEqual(["一", "是"]);
+  });
+
+  it("los datos generados: etapas crecientes, sin repetidos y piezas antes que los caracteres que las usan", async () => {
+    const { readFileSync } = await import("node:fs");
+    const data = JSON.parse(readFileSync("content/zh/char-route.json", "utf8")) as import("@/lib/hanzi/route").RouteData;
+    const chars = data.route.map((r) => r.c);
+    expect(new Set(chars).size).toBe(chars.length);
+    expect(data.route.length).toBeGreaterThan(1500);
+    for (let i = 1; i < data.route.length; i++) expect(data.route[i].s).toBeGreaterThanOrEqual(data.route[i - 1].s);
+    // ejemplos: 女 antes que 好 y 妈; 口 antes que 吗
+    const pos = (c: string) => chars.indexOf(c);
+    expect(pos("女")).toBeLessThan(pos("好"));
+    expect(pos("口")).toBeLessThan(pos("吗"));
+    // la etapa 1 adelanta pocos caracteres de alta frecuencia (20–40)
+    const extra1 = data.route.filter((r) => r.s === 1 && r.x).length;
+    expect(extra1).toBeGreaterThan(10);
+    expect(extra1).toBeLessThan(45);
+    expect(data.freqPpm.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1_000_000);
+  });
+
+  it("leer: presentar y reconocer tras el siguiente carácter", () => {
+    const steps = planReadSession(["人", "大"], ["口"]).map((i) => `${i.char}:${i.step}`);
+    expect(steps[0]).toBe("人:present");
+    expect(steps.indexOf("人:recognize")).toBeGreaterThan(steps.indexOf("大:present"));
+    expect(steps).toContain("口:recognize");
+    const q = requeueAfterFail(planReadSession([], ["口", "马", "女", "子"]), 0, "口", 3, "read");
+    expect(q[1]).toMatchObject({ char: "口", step: "present" });
+  });
+});
+
+describe("Tarjetas · i+1 de caracteres", () => {
+  beforeEach(async () => {
+    await db.delete();
+    await db.open();
+  });
+
+  it("adelanta las palabras nuevas que solo tienen 0–1 caracteres desconocidos", async () => {
+    await ensureSeeded();
+    const words = await db.words.where("lang").equals("zh").toArray();
+    // marcar como conocidos los caracteres de una palabra de dos caracteres que no sea la primera
+    const late = words.filter((w) => Array.from(w.hanzi).length >= 2).sort((a, b) => b.createdAt - a.createdAt)[0];
+    for (const ch of Array.from(late.hanzi)) await db.charStates.put({ id: `zh:${ch}`, lang: "zh", hanzi: ch, known: true, canWrite: false, writingAttempts: 0, writingMistakes: 0, updatedAt: Date.now() });
+    const q = await buildQueue({ newPerDay: 400, separateSiblings: true });
+    const order = q.fresh.map((c) => c.wordId);
+    const multi = words.filter((w) => Array.from(w.hanzi).filter((ch) => !late.hanzi.includes(ch)).length >= 2);
+    const firstHard = Math.min(...multi.map((w) => order.indexOf(w.id)).filter((i) => i >= 0));
+    expect(order.indexOf(late.id)).toBeLessThan(firstHard);
   });
 });

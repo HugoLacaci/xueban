@@ -11,6 +11,7 @@
  */
 import { createEmptyCard, Rating, State, type Card as FCard, type Grade } from "ts-fsrs";
 import { makeScheduler } from "@/lib/fsrs/scheduler";
+import { orderByComponents } from "./route";
 
 export { Rating, State };
 export type { Grade };
@@ -86,30 +87,12 @@ export function startOfDay(now = Date.now()): number {
 }
 
 /** Caracteres nuevos ya introducidos hoy (para el cupo diario). */
-export function introducedToday(states: { write?: WriteSrs }[], now = Date.now()): number {
+export function introducedToday(states: { write?: WriteSrs; read?: WriteSrs }[], now = Date.now(), track: "write" | "read" = "write"): number {
   const t = startOfDay(now);
-  return states.filter((s) => s.write && s.write.introduced >= t).length;
+  return states.filter((s) => s[track] && s[track]!.introduced >= t).length;
 }
 
-/**
- * Ordena los candidatos para que los componentes vayan antes que los caracteres que los contienen
- * (solo cuando el componente también es candidato). Conserva el orden original en lo demás.
- */
-export function orderByComponents(chars: string[], componentsOf: (c: string) => string[]): string[] {
-  const set = new Set(chars);
-  const out: string[] = [];
-  const seen = new Set<string>();
-  const visit = (c: string, depth: number) => {
-    if (seen.has(c) || depth > 6) return;
-    for (const p of componentsOf(c)) if (set.has(p) && p !== c) visit(p, depth + 1);
-    if (!seen.has(c)) {
-      seen.add(c);
-      out.push(c);
-    }
-  };
-  for (const c of chars) visit(c, 0);
-  return out;
-}
+export { orderByComponents };
 
 export interface PickOptions {
   /** Cola explícita (textos pegados, tarjetas rebeldes, enlaces): va primero. */
@@ -137,7 +120,8 @@ export function pickNewChars(o: PickOptions): string[] {
   return orderByComponents(window, o.componentsOf).slice(0, o.limit);
 }
 
-export type Step = "observe" | "trace" | "copy" | "recall";
+/** Escribir: observe → trace → copy → recall. Leer: present → recognize. */
+export type Step = "observe" | "trace" | "copy" | "recall" | "present" | "recognize";
 export interface SessionItem {
   char: string;
   step: Step;
@@ -145,19 +129,19 @@ export interface SessionItem {
 }
 
 /**
- * Plan de sesión. Cada carácter nuevo: observar → calcar → copiar, y su escritura de memoria llega
- * después del bloque del siguiente carácter, con repasos pendientes intercalados.
+ * Plan de sesión genérico: cada carácter nuevo pasa por sus pasos de aprendizaje y su recuperación llega después
+ * del bloque del siguiente carácter, con repasos pendientes intercalados (recuperación expandida).
  */
-export function planSession(newChars: string[], dueChars: string[]): SessionItem[] {
+export function planBlocks(newChars: string[], dueChars: string[], learn: Step[], recall: Step): SessionItem[] {
   const out: SessionItem[] = [];
   const reviews = dueChars.filter((c) => !newChars.includes(c));
   const pending: string[] = [];
-  const recallNew = (c: string) => out.push({ char: c, step: "recall", isNew: true });
+  const recallNew = (c: string) => out.push({ char: c, step: recall, isNew: true });
   const review = (n: number) => {
-    for (const c of reviews.splice(0, n)) out.push({ char: c, step: "recall", isNew: false });
+    for (const c of reviews.splice(0, n)) out.push({ char: c, step: recall, isNew: false });
   };
   for (const c of newChars) {
-    out.push({ char: c, step: "observe", isNew: true }, { char: c, step: "trace", isNew: true }, { char: c, step: "copy", isNew: true });
+    for (const st of learn) out.push({ char: c, step: st, isNew: true });
     if (pending.length) recallNew(pending.shift()!);
     review(2);
     pending.push(c);
@@ -170,15 +154,25 @@ export function planSession(newChars: string[], dueChars: string[]): SessionItem
   return out;
 }
 
+/** Escribir: observar → calcar → copiar, y de memoria tras el bloque del siguiente. */
+export function planSession(newChars: string[], dueChars: string[]): SessionItem[] {
+  return planBlocks(newChars, dueChars, ["observe", "trace", "copy"], "recall");
+}
+
+/** Leer: presentar (en palabras, sin animación), y reconocerlo sin pinyin tras el siguiente. */
+export function planReadSession(newChars: string[], dueChars: string[]): SessionItem[] {
+  return planBlocks(newChars, dueChars, ["present"], "recognize");
+}
+
 /**
  * Tras un fallo en la escritura de memoria: copiar de nuevo y volver a intentarlo unas tarjetas después
  * (corrección inmediata + nueva recuperación).
  */
-export function requeueAfterFail(queue: SessionItem[], idx: number, char: string, gap = 3): SessionItem[] {
+export function requeueAfterFail(queue: SessionItem[], idx: number, char: string, gap = 3, mode: "write" | "read" = "write"): SessionItem[] {
   const q = [...queue];
   const at = Math.min(q.length, idx + 1);
-  q.splice(at, 0, { char, step: "copy", isNew: false });
-  q.splice(Math.min(q.length, at + 1 + gap), 0, { char, step: "recall", isNew: false });
+  q.splice(at, 0, { char, step: mode === "write" ? "copy" : "present", isNew: false });
+  q.splice(Math.min(q.length, at + 1 + gap), 0, { char, step: mode === "write" ? "recall" : "recognize", isNew: false });
   return q;
 }
 

@@ -145,7 +145,7 @@ export function CharactersPage() {
             </div>
             <Progress value={levelChars.length ? (knownCount / levelChars.length) * 100 : 0} className="mt-3" color="rgb(var(--celadon))" />
             <p className="mt-1.5 text-xs text-ink-faint">
-              Según el formato anunciado del HSK 3.0 nivel 1, se piden unos 300 caracteres de lectura y una parte de escritura; verifica el syllabus oficial en chinesetest.cn. Pulsa un carácter para ver su ficha y marcarlo.
+              La norma de 2021 marca 300 caracteres por banda; según fuentes secundarias, el temario del examen de 2026 pide reconocer unos 246 en HSK 1 (sin escritura) y 371 en HSK 2 (100 de ellos escritos). Compruébalo en chinesetest.cn. Pulsa un carácter para ver su ficha y marcarlo.
             </p>
             <div className="mt-4 flex items-center gap-3 text-[11px] text-ink-faint" aria-hidden="true">
               <span className="inline-flex items-center gap-1">

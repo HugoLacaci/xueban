@@ -194,8 +194,10 @@ export async function buildQueue(opts: QueueOptions, now = Date.now()): Promise<
   const introducedWords = new Set(logsToday.filter((l) => l.state === 0).map((l) => l.wordId));
   const newWordsToday = sep ? Array.from(introducedWords).filter((w) => !seenBefore.has(w)).length : introducedWords.size;
   const siblingsToday = sep ? logsToday.filter((l) => l.state === 0 && seenBefore.has(l.wordId)).length : 0;
-  const remainingNew = Math.max(0, opts.newPerDay - newWordsToday);
-  const remainingSiblings = Math.max(0, opts.newPerDay - siblingsToday);
+  // Freno (separando hermanas): con más de 15× el cupo en repasos pendientes, como mucho 2 palabras nuevas.
+  const quota = sep && due.length > opts.newPerDay * 15 ? Math.min(2, opts.newPerDay) : opts.newPerDay;
+  const remainingNew = Math.max(0, quota - newWordsToday);
+  const remainingSiblings = Math.max(0, quota - siblingsToday);
   let fresh: Card[] = [];
   if (opts.includeNew !== false && (remainingNew > 0 || remainingSiblings > 0)) {
     // agrupar por palabra, en orden de creación
@@ -204,7 +206,20 @@ export async function buildQueue(opts: QueueOptions, now = Date.now()): Promise<
       if (!ok(c) || c.state !== 0) continue;
       byWord.set(c.wordId, [...(byWord.get(c.wordId) ?? []), c]);
     }
-    const wordsOrdered = Array.from(byWord.entries()).sort((a, b) => a[1][0].createdAt - b[1][0].createdAt || a[0].localeCompare(b[0]));
+    let wordsOrdered = Array.from(byWord.entries()).sort((a, b) => a[1][0].createdAt - b[1][0].createdAt || a[0].localeCompare(b[0]));
+    if (sep && getActiveLang() === "zh") {
+      // i+1 de caracteres: primero las palabras nuevas con 0–1 caracteres desconocidos (reutilizan lo que ya sabes);
+      // dentro de cada grupo se respeta el orden de alta (el de tus clases).
+      const ws = await db.words.where("lang").equals("zh").toArray();
+      const hanziOf = new Map(ws.map((w) => [w.id, w.hanzi]));
+      const knownChars = new Set<string>();
+      const startedWords = new Set(all.filter((c) => c.state !== 0).map((c) => c.wordId));
+      for (const id of startedWords) for (const ch of Array.from(hanziOf.get(id) ?? "")) knownChars.add(ch);
+      for (const s of await db.charStates.where("lang").equals("zh").toArray()) if (s.known || s.read || s.write) knownChars.add(s.hanzi);
+      const unknown = (wordId: string) => Array.from(hanziOf.get(wordId) ?? "").filter((ch) => /[㐀-鿿]/.test(ch) && !knownChars.has(ch)).length;
+      const bucket = new Map(wordsOrdered.map(([id]) => [id, unknown(id) <= 1 ? 0 : 1]));
+      wordsOrdered = [...wordsOrdered].sort((a, b) => bucket.get(a[0])! - bucket.get(b[0])!); // sort estable
+    }
     if (sep) {
       const started = new Set(all.filter((c) => c.state !== 0).map((c) => c.wordId));
       let words = 0;

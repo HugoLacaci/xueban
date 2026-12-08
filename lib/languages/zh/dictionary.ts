@@ -320,6 +320,45 @@ export function charsWithComponent(component: string, pool?: Set<string>, limit 
   return out;
 }
 
+let phoneticIndex: Map<string, string[]> | undefined;
+/**
+ * Familia fonética 声旁家族: caracteres que comparten el componente fonético (etimología de Make Me a Hanzi).
+ * Devuelve el fonético y sus «hermanos» con lectura. Es una pista: solo ~1 de cada 4 suena exactamente igual.
+ */
+export function phoneticFamily(ch: string, pool?: Set<string>, limit = 8): { phonetic: string; members: { c: string; pinyin: string }[] } | undefined {
+  if (!charInfo) return undefined;
+  const phon = charInfo.get(ch)?.etymology?.phonetic;
+  if (!phon) return undefined;
+  if (!phoneticIndex) {
+    phoneticIndex = new Map();
+    for (const [c, info] of charInfo) {
+      const p = info.etymology?.type === "pictophonetic" ? info.etymology.phonetic : undefined;
+      if (!p) continue;
+      const a = phoneticIndex.get(p);
+      if (a) a.push(c);
+      else phoneticIndex.set(p, [c]);
+    }
+  }
+  const members = (phoneticIndex.get(phon) ?? [])
+    .filter((c) => c !== ch && (!pool || pool.has(c)))
+    .slice(0, limit)
+    .map((c) => ({ c, pinyin: charInfo!.get(c)?.pinyin?.[0] ?? "" }));
+  return { phonetic: phon, members };
+}
+
+/** Palabras del HSK 3.0 (niveles más bajos primero) que contienen el carácter. */
+export function hskWordsWith(ch: string, limit = 4): string[] {
+  const h = hskData?.words["3.0"];
+  if (!h) return [];
+  const out: string[] = [];
+  for (const lv of Object.keys(h).sort((a, b) => Number(a) - Number(b)))
+    for (const w of h[lv]) {
+      if (w !== ch && w.includes(ch)) out.push(w);
+      if (out.length >= limit) return out;
+    }
+  return out;
+}
+
 /** Caracteres por radical (y nº de trazos totales opcional) dentro de un conjunto. */
 export function charsByRadical(radical: string, pool?: Set<string>, strokes?: number): string[] {
   if (!charInfo) return [];
